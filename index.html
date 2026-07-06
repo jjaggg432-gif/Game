@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>WinGo Hybrid Pro</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.23.0/firebase-database-compat.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Roboto+Mono:wght@700&display=swap');
+        body { background: #000; color: #fff; font-family: sans-serif; margin: 0; overflow-x: hidden; }
+        .header { background: #0a0a0a; border-bottom: 2px solid #1a1a1a; padding: 15px; position: sticky; top: 0; z-index: 100; }
+        .timer { font-family: 'Roboto Mono', monospace; font-size: 26px; color: #fbbf24; }
+        .prediction-card { background: linear-gradient(135deg, #1a1a1a 0%, #050505 100%); border: 1px solid #333; border-radius: 12px; padding: 15px; margin: 10px; text-align: center; box-shadow: 0 4px 15px rgba(0,0,0,0.5); }
+        table { width: 100%; border-collapse: collapse; }
+        th { background: #111; color: #555; font-size: 10px; padding: 12px 5px; text-transform: uppercase; border-bottom: 1px solid #222; }
+        td { padding: 14px 5px; text-align: center; border-bottom: 1px solid #111; font-size: 13px; font-weight: bold; }
+        .big { color: #f43f5e; }
+        .small { color: #3b82f6; }
+        .win { color: #22c55e; background: rgba(34,197,94,0.1); padding: 3px 8px; border-radius: 4px; }
+        .loss { color: #ef4444; background: rgba(239,68,68,0.1); padding: 3px 8px; border-radius: 4px; }
+        .num-badge { background: #222; border: 1px solid #444; padding: 2px 8px; border-radius: 50%; font-size: 12px; }
+        .lvl-tag { font-size: 9px; color: #fbbf24; background: rgba(251,191,36,0.1); padding: 1px 4px; border-radius: 3px; margin-right: 4px; }
+    </style>
+</head>
+<body>
+
+    <!-- LOGIN SCREEN -->
+    <div id="login-screen" class="min-h-screen flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-gray-900 p-8 rounded-3xl border border-gray-800">
+            <h1 class="text-2xl font-black text-center text-blue-500 mb-8">HYBRID TRACKER</h1>
+            <input id="uid-input" class="w-full p-4 bg-black rounded-xl border border-gray-700 text-white mb-4" placeholder="Enter Your UID">
+            <button onclick="memberLogin()" class="w-full bg-blue-600 p-4 rounded-xl font-bold mb-4">LOGIN</button>
+            <button onclick="showAdminPrompt()" class="w-full text-[10px] text-gray-600 uppercase tracking-widest text-center">Admin Access</button>
+        </div>
+    </div>
+
+    <!-- MAIN DASHBOARD -->
+    <div id="dashboard-screen" class="hidden">
+        <div class="header flex justify-between items-center">
+            <div>
+                <p class="text-[10px] text-zinc-500 font-bold mb-1">HYBRID PREDICTION</p>
+                <div id="timer" class="timer">00:00</div>
+            </div>
+            <div class="text-right">
+                <button onclick="logoutApp()" class="text-[9px] bg-red-900/40 text-red-500 px-2 py-1 rounded mb-1">LOGOUT</button>
+                <div id="next-period-head" class="text-[11px] text-zinc-400 font-mono">ID: ...</div>
+            </div>
+        </div>
+
+        <div id="top-prediction-area">
+            <div class="prediction-card">
+                <div class="text-[10px] text-zinc-500 mb-1 uppercase tracking-widest">Recommended Bet</div>
+                <div id="top-pred-display" class="text-2xl font-black italic">--</div>
+                <div class="flex justify-center gap-4 mt-2">
+                    <span id="top-lvl" class="lvl-tag">L1</span>
+                    <span id="top-id" class="text-zinc-400 text-[11px]">ID: ----</span>
+                </div>
+            </div>
+        </div>
+
+        <table>
+            <thead>
+                <tr><th>PERIOD</th><th>PREDICTION</th><th>ACTUAL</th><th>STATUS</th></tr>
+            </thead>
+            <tbody id="display-body"></tbody>
+        </table>
+    </div>
+
+    <script>
+        const firebaseConfig = { 
+            apiKey: "AIzaSyCEHsbTKiHTz5Q9LxCcWE3OvANAx1qFaDY", 
+            databaseURL: "https://hackadmin-72859-default-rtdb.firebaseio.com" 
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+        const ADMIN_PASS = "MaNiDeVaRaMuBeEr1999@#₹&%✓{}";
+        const API_URL = "https://draw.ar-lottery01.com/WinGo/WinGo_1M/GetHistoryIssuePage.json";
+
+        let gameHistory = [];
+        let currentLevel = 1;
+
+        // AUTH
+        async function memberLogin() {
+            const uid = document.getElementById('uid-input').value.trim();
+            if(!uid) return alert("Enter UID");
+            const snap = await db.ref('members').once('value');
+            let user = null;
+            snap.forEach(c => { if(c.val().uid === uid) user = c.val(); });
+            if(user && user.approved && !user.blocked) {
+                document.getElementById('login-screen').classList.add('hidden');
+                document.getElementById('dashboard-screen').classList.remove('hidden');
+                startApp();
+            } else { alert("Access Denied: UID not approved or blocked."); }
+        }
+
+        function logoutApp() { location.reload(); }
+
+        // ADMIN PANEL
+        function showAdminPrompt() {
+            const pass = prompt("Enter Admin Password:");
+            if(pass === ADMIN_PASS) {
+                const overlay = document.createElement('div');
+                overlay.className = "fixed inset-0 bg-black p-4 z-[200] overflow-y-auto";
+                overlay.innerHTML = `<div class="max-w-md mx-auto bg-gray-900 p-6 rounded-2xl border border-gray-700">
+                    <h2 class="text-xl font-bold mb-4 text-blue-500">Admin - Member Control</h2>
+                    <div class="flex gap-2 mb-6">
+                        <input id="new-uid" class="flex-1 p-3 bg-black border border-gray-700 rounded-lg text-white text-sm" placeholder="Add New UID">
+                        <button onclick="createNewMember()" class="bg-blue-600 px-4 rounded-lg font-bold">ADD</button>
+                    </div>
+                    <div id="user-list" class="space-y-2"></div>
+                    <button onclick="this.parentElement.parentElement.remove()" class="w-full mt-6 bg-gray-800 p-3 rounded-lg text-gray-400 font-bold">CLOSE PANEL</button>
+                </div>`;
+                document.body.appendChild(overlay);
+                
+                db.ref('members').on('value', snap => {
+                    let h = "";
+                    snap.forEach(c => { 
+                        const m = c.val(); 
+                        const statusColor = m.blocked ? 'text-red-500' : (m.approved ? 'text-green-500' : 'text-yellow-500');
+                        const statusText = m.blocked ? 'BLOCKED' : (m.approved ? 'ACTIVE' : 'PENDING');
+                        
+                        h += `<div class="bg-black p-3 rounded-xl border border-gray-800">
+                            <div class="flex justify-between items-center mb-2">
+                                <span class="font-mono text-sm">${m.uid}</span>
+                                <span class="text-[9px] font-bold ${statusColor}">${statusText}</span>
+                            </div>
+                            <div class="flex gap-2">
+                                <button onclick="updateMember('${c.key}', {approved:true, blocked:false})" class="flex-1 bg-green-900/30 text-green-500 text-[10px] py-1 rounded border border-green-900">Approve</button>
+                                <button onclick="updateMember('${c.key}', {blocked:${!m.blocked}})" class="flex-1 bg-orange-900/30 text-orange-500 text-[10px] py-1 rounded border border-orange-900">${m.blocked ? 'Unblock' : 'Block'}</button>
+                                <button onclick="deleteMember('${c.key}')" class="flex-1 bg-red-900/30 text-red-500 text-[10px] py-1 rounded border border-red-900">Delete</button>
+                            </div>
+                        </div>`; 
+                    });
+                    document.getElementById('user-list').innerHTML = h || `<p class="text-center text-gray-600 py-4">No members found</p>`;
+                });
+            }
+        }
+
+        function createNewMember() { 
+            const uid = document.getElementById('new-uid').value.trim(); 
+            if(uid) db.ref('members').push({ uid, approved: false, blocked: false }); 
+            document.getElementById('new-uid').value = "";
+        }
+
+        function updateMember(key, data) { db.ref('members/' + key).update(data); }
+
+        function deleteMember(key) {
+            if(confirm("Are you sure you want to delete this member?")) {
+                db.ref('members/' + key).remove();
+            }
+        }
+
+        // PREDICTION ENGINE
+        function getPrediction(issueId, level, lastResult) {
+            const seed = parseInt(issueId.slice(-6));
+            const hash = (seed * 16807) % 2147483647;
+            const p1Result = (hash / 2147483647) > 0.5 ? "BIG" : "SMALL";
+            const p1Opposite = (p1Result === "BIG") ? "SMALL" : "BIG";
+            let p2Result = "BIG";
+            if(lastResult) p2Result = (lastResult.num >= 5) ? "SMALL" : "BIG";
+            let finalSize = (level === 1) ? p2Result : p1Opposite;
+            let numOffset = seed % 5; 
+            let finalNum = (finalSize === "BIG") ? (numOffset + 5) : numOffset;
+            return { size: finalSize, num: finalNum };
+        }
+
+        async function updateData() {
+            try {
+                const res = await fetch(API_URL + "?t=" + Date.now());
+                const json = await res.json();
+                const list = json.data.list;
+                if (!list) return;
+                let apiData = list.map(item => ({
+                    id: item.issueNumber, num: parseInt(item.number), size: parseInt(item.number) >= 5 ? "BIG" : "SMALL"
+                })).reverse();
+                let tempHistory = [];
+                let levelTracker = 1;
+                apiData.forEach((curr) => {
+                    let lastEntry = tempHistory[tempHistory.length - 1];
+                    let predictionObj = getPrediction(curr.id, levelTracker, lastEntry);
+                    let status = (predictionObj.size === curr.size) ? "WIN" : "LOSS";
+                    tempHistory.push({ id: curr.id, lvl: levelTracker, pred: predictionObj, num: curr.num, status: status });
+                    if (status === "WIN") levelTracker = 1;
+                    else { levelTracker++; if (levelTracker > 3) levelTracker = 1; }
+                });
+                gameHistory = tempHistory;
+                currentLevel = levelTracker;
+                renderUI();
+            } catch (e) { console.log("Fetch Error", e); }
+        }
+
+        function renderUI() {
+            const body = document.getElementById('display-body');
+            const last = gameHistory[gameHistory.length - 1];
+            if(!last) return;
+            const nextId = (BigInt(last.id) + 1n).toString();
+            const nextPred = getPrediction(nextId, currentLevel, last);
+            document.getElementById('next-period-head').innerText = "ID: " + nextId.slice(-4);
+            document.getElementById('top-id').innerText = "ID: " + nextId.slice(-4);
+            document.getElementById('top-lvl').innerText = "LEVEL " + currentLevel;
+            const topDisplay = document.getElementById('top-pred-display');
+            topDisplay.innerText = `${nextPred.num} ${nextPred.size}`;
+            topDisplay.className = `text-3xl font-black italic ${nextPred.size === 'BIG' ? 'text-rose-500' : 'text-blue-500'}`;
+            let html = `<tr class="bg-amber-500/5"><td class="text-amber-500">${nextId.slice(-3)}</td><td><span class="lvl-tag">L${currentLevel}</span><span class="${nextPred.size === 'BIG' ? 'big' : 'small'}">${nextPred.size}</span></td><td colspan="2" class="text-amber-500 text-[10px] animate-pulse">WAITING...</td></tr>`;
+            [...gameHistory].reverse().forEach(item => {
+                html += `<tr><td class="text-zinc-500">${item.id.slice(-3)}</td><td><span class="lvl-tag text-zinc-600">L${item.lvl}</span><span class="${item.pred.size === 'BIG' ? 'big' : 'small'}">${item.pred.size}</span></td><td><span class="num-badge">${item.num}</span></td><td><span class="${item.status === 'WIN' ? 'win' : 'loss'}">${item.status}</span></td></tr>`;
+            });
+            body.innerHTML = html;
+        }
+
+        function startApp() {
+            updateData();
+            setInterval(() => {
+                const now = new Date();
+                const sec = now.getSeconds();
+                document.getElementById('timer').innerText = `00:${(60 - sec).toString().padStart(2, '0')}`;
+                if (sec === 1 || sec === 58) updateData();
+            }, 1000);
+        }
+    </script>
+</body>
+</html>
